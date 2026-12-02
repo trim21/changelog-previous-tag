@@ -26614,7 +26614,7 @@ function getOctokit(token, options, ...additionalPlugins) {
 // src/index.ts
 var semver = __toESM(require_semver2());
 
-// node_modules/.pnpm/@renovatebot+pep440@6.0.0/node_modules/@renovatebot/pep440/lib/version.js
+// node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/version.js
 var VERSION_PATTERN = [
   "v?",
   "(?:",
@@ -26689,10 +26689,7 @@ function parse3(version, regex) {
     epoch: Number(groups.epoch ? groups.epoch : 0),
     release: groups.release.split(".").map(Number),
     pre: normalize_letter_version(groups.pre_l, groups.pre_n),
-    post: normalize_letter_version(
-      groups.post_l,
-      groups.post_n1 || groups.post_n2
-    ),
+    post: normalize_letter_version(groups.post_l, groups.post_n1 || groups.post_n2),
     dev: normalize_letter_version(groups.dev_l, groups.dev_n),
     local: parse_local_version(groups.local)
   };
@@ -26725,14 +26722,12 @@ function normalize_letter_version(letterIn, numberIn) {
 }
 function parse_local_version(local) {
   if (local) {
-    return local.split(/[._-]/).map(
-      (part) => Number.isNaN(Number(part)) ? part.toLowerCase() : Number(part)
-    );
+    return local.split(/[._-]/).map((part) => Number.isNaN(Number(part)) ? part.toLowerCase() : Number(part));
   }
   return null;
 }
 
-// node_modules/.pnpm/@renovatebot+pep440@6.0.0/node_modules/@renovatebot/pep440/lib/operator.js
+// node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/operator.js
 function ge(version, other) {
   return compare(version, other) >= 0;
 }
@@ -26780,21 +26775,26 @@ function calculateKey(input) {
     release.shift();
   }
   release.reverse();
-  if (!pre && !post && dev) pre = -Infinity;
-  else if (!pre) pre = Infinity;
-  if (!post) post = -Infinity;
-  if (!dev) dev = Infinity;
+  if (!pre && !post && dev) {
+    pre = -Infinity;
+  } else if (!pre) {
+    pre = Infinity;
+  }
+  if (!post) {
+    post = -Infinity;
+  }
+  if (!dev) {
+    dev = Infinity;
+  }
   if (!local) {
     local = -Infinity;
   } else {
-    local = local.map(
-      (i) => Number.isNaN(Number(i)) ? [-Infinity, i] : [Number(i), ""]
-    );
+    local = local.map((i) => Number.isNaN(Number(i)) ? [-Infinity, i] : [Number(i), ""]);
   }
   return [epoch, release, pre, post, dev, local];
 }
 
-// node_modules/.pnpm/@renovatebot+pep440@6.0.0/node_modules/@renovatebot/pep440/lib/specifier.js
+// node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/specifier.js
 var RANGE_PATTERN = [
   "(?<operator>(===|~=|==|!=|<=|>=|<|>))",
   "\\s*",
