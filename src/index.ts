@@ -35,7 +35,7 @@ async function main(): Promise<void> {
       core.setFailed(`Invalid pep440 version: ${currentTag}`);
       return;
     }
-    isPre = pep440.parse(currentTag)?.is_prerelease ?? false;
+    isPre = pep440.explain(currentTag)?.is_prerelease ?? false;
   } else {
     const parsed = semver.parse(currentTag.replace(/^v/, ''));
     if (!parsed) {
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
       if (usePep440) {
         if (!pep440.valid(tag.name)) continue;
         if (pep440.gte(tag.name, currentTag)) continue;
-        if (!isPre && (pep440.parse(tag.name)?.is_prerelease ?? false)) continue;
+        if (!isPre && (pep440.explain(tag.name)?.is_prerelease ?? false)) continue;
       } else {
         const tagVersion = semver.parse(tag.name.replace(/^v/, ''));
         if (!tagVersion) continue;

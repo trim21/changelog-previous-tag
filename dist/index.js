@@ -26882,6 +26882,30 @@ function parse3(version, regex) {
   };
   return parsed;
 }
+function stringify(parsed) {
+  if (!parsed) {
+    return null;
+  }
+  const { epoch, release, pre, post, dev, local } = parsed;
+  const parts = [];
+  if (epoch !== 0) {
+    parts.push(`${epoch}!`);
+  }
+  parts.push(release.join("."));
+  if (pre) {
+    parts.push(pre.join(""));
+  }
+  if (post) {
+    parts.push("." + post.join(""));
+  }
+  if (dev) {
+    parts.push("." + dev.join(""));
+  }
+  if (local) {
+    parts.push(`+${local}`);
+  }
+  return parts.join("");
+}
 function normalize_letter_version(letterIn, numberIn) {
   let letter = letterIn;
   let number = numberIn;
@@ -26912,6 +26936,34 @@ function parse_local_version(local) {
     return local.split(/[._-]/).map((part) => Number.isNaN(Number(part)) ? part.toLowerCase() : Number(part));
   }
   return null;
+}
+function explain(version) {
+  const parsed = parse3(version);
+  if (!parsed) {
+    return parsed;
+  }
+  const { epoch, release, pre, post, dev, local } = parsed;
+  let base_version = "";
+  if (epoch !== 0) {
+    base_version += epoch + "!";
+  }
+  base_version += release.join(".");
+  const is_prerelease = Boolean(dev || pre);
+  const is_devrelease = Boolean(dev);
+  const is_postrelease = Boolean(post);
+  return {
+    epoch,
+    release,
+    pre,
+    post: post ? post[1] : post,
+    dev: dev ? dev[1] : dev,
+    local: local ? local.join(".") : local,
+    public: stringify(parsed).split("+", 1)[0],
+    base_version,
+    is_prerelease,
+    is_devrelease,
+    is_postrelease
+  };
 }
 
 // node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/operator.js
@@ -27025,7 +27077,7 @@ async function main() {
       setFailed(`Invalid pep440 version: ${currentTag}`);
       return;
     }
-    isPre = parse3(currentTag)?.is_prerelease ?? false;
+    isPre = explain(currentTag)?.is_prerelease ?? false;
   } else {
     const parsed = semver.parse(currentTag.replace(/^v/, ""));
     if (!parsed) {
@@ -27053,7 +27105,7 @@ async function main() {
       if (usePep440) {
         if (!valid(tag.name)) continue;
         if (ge(tag.name, currentTag)) continue;
-        if (!isPre && (parse3(tag.name)?.is_prerelease ?? false)) continue;
+        if (!isPre && (explain(tag.name)?.is_prerelease ?? false)) continue;
       } else {
         const tagVersion = semver.parse(tag.name.replace(/^v/, ""));
         if (!tagVersion) continue;
