@@ -20807,7 +20807,7 @@ var require_truncate = __commonJS({
       return parse5(versionStringToParse, options);
     };
     var doTruncation = (version, truncation) => {
-      if (isPrerelease(truncation)) {
+      if (isPrerelease2(truncation)) {
         return version.version;
       }
       version.prerelease = [];
@@ -20822,7 +20822,7 @@ var require_truncate = __commonJS({
       }
       return version.format();
     };
-    var isPrerelease = (type) => {
+    var isPrerelease2 = (type) => {
       return type.startsWith("pre");
     };
     module2.exports = truncate;
@@ -26798,7 +26798,7 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
-// src/index.ts
+// src/run.ts
 var semver = __toESM(require_semver2());
 
 // node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/version.js
@@ -27050,75 +27050,85 @@ var RANGE_PATTERN = [
 ].join("");
 var rangeRegex = new RegExp("^" + RANGE_PATTERN + "$", "i");
 
+// src/run.ts
+function isPrerelease(tag, versionSpec) {
+  if (versionSpec === "pep440") {
+    return explain(tag)?.is_prerelease ?? false;
+  }
+  return (semver.parse(tag.replace(/^v/, ""))?.prerelease.length ?? 0) > 0;
+}
+function isValidTag(tag, versionSpec) {
+  if (versionSpec === "pep440") {
+    return valid(tag) !== null;
+  }
+  return semver.parse(tag.replace(/^v/, "")) !== null;
+}
+async function run({ versionSpec, currentTag, tags }) {
+  if (!isValidTag(currentTag, versionSpec)) {
+    throw new Error(
+      versionSpec === "pep440" ? `Invalid pep440 version: ${currentTag}` : `Invalid semver tag: ${currentTag}`
+    );
+  }
+  const preRelease = isPrerelease(currentTag, versionSpec);
+  const currentSemver = versionSpec === "pep440" ? null : semver.parse(currentTag.replace(/^v/, ""));
+  for await (const name of tags) {
+    if (versionSpec === "pep440") {
+      if (!valid(name)) continue;
+      if (ge(name, currentTag)) continue;
+      if (!preRelease && (explain(name)?.is_prerelease ?? false)) continue;
+    } else {
+      const tagVersion = semver.parse(name.replace(/^v/, ""));
+      if (!tagVersion) continue;
+      if (semver.gte(tagVersion, currentSemver)) continue;
+      if (!preRelease && tagVersion.prerelease.length > 0) continue;
+    }
+    return { previousTag: name, preRelease };
+  }
+  throw new Error("No previous tag found");
+}
+
 // src/index.ts
 function removePrefix(str, prefix) {
   return str.startsWith(prefix) ? str.slice(prefix.length) : str;
 }
 async function main() {
-  const versionSpec = getInput("version-spec") || "semver";
+  const versionSpecInput = getInput("version-spec") || "semver";
   const token = getInput("token") || process.env.GITHUB_TOKEN || "";
   if (!token) {
     setFailed("token input or GITHUB_TOKEN is required");
     return;
   }
-  if (versionSpec !== "pep440" && versionSpec !== "semver") {
+  if (versionSpecInput !== "pep440" && versionSpecInput !== "semver") {
     setFailed("invalid version-spec, must be 'pep440' or 'semver'");
     return;
   }
-  const usePep440 = versionSpec === "pep440";
+  const versionSpec = versionSpecInput;
   const currentTag = removePrefix(context2.ref, "refs/tags/");
   if (!currentTag) {
     setFailed("Could not determine current tag from GITHUB_REF");
     return;
   }
-  let isPre;
-  if (usePep440) {
-    if (!valid(currentTag)) {
-      setFailed(`Invalid pep440 version: ${currentTag}`);
-      return;
+  const octokit = getOctokit(token);
+  const { owner, repo } = context2.repo;
+  async function* listTagNames() {
+    for await (const { data: tags } of octokit.paginate.iterator(octokit.rest.repos.listTags, {
+      owner,
+      repo,
+      per_page: 100
+    })) {
+      for (const tag of tags) {
+        yield tag.name;
+      }
     }
-    isPre = explain(currentTag)?.is_prerelease ?? false;
-  } else {
-    const parsed = semver.parse(currentTag.replace(/^v/, ""));
-    if (!parsed) {
-      setFailed(`Invalid semver tag: ${currentTag}`);
-      return;
-    }
-    isPre = parsed.prerelease.length > 0;
   }
-  if (isPre) {
+  const { previousTag, preRelease } = await run({ versionSpec, currentTag, tags: listTagNames() });
+  info(`previousTag=${previousTag}`);
+  setOutput("previousTag", previousTag);
+  exportVariable("previousTag", previousTag);
+  if (preRelease) {
     exportVariable("preRelease", "true");
     setOutput("preRelease", "true");
   }
-  const octokit = getOctokit(token);
-  const { owner, repo } = context2.repo;
-  let currentSemver = null;
-  if (!usePep440) {
-    currentSemver = semver.parse(currentTag.replace(/^v/, ""));
-  }
-  for await (const { data: tags } of octokit.paginate.iterator(octokit.rest.repos.listTags, {
-    owner,
-    repo,
-    per_page: 100
-  })) {
-    for (const tag of tags) {
-      if (usePep440) {
-        if (!valid(tag.name)) continue;
-        if (ge(tag.name, currentTag)) continue;
-        if (!isPre && (explain(tag.name)?.is_prerelease ?? false)) continue;
-      } else {
-        const tagVersion = semver.parse(tag.name.replace(/^v/, ""));
-        if (!tagVersion) continue;
-        if (semver.gte(tagVersion, currentSemver)) continue;
-        if (!isPre && tagVersion.prerelease.length > 0) continue;
-      }
-      info(`previousTag=${tag.name}`);
-      setOutput("previousTag", tag.name);
-      exportVariable("previousTag", tag.name);
-      return;
-    }
-  }
-  setFailed("No previous tag found");
 }
 main().catch((err) => {
   setFailed(err.message || String(err));
