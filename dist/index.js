@@ -20807,7 +20807,7 @@ var require_truncate = __commonJS({
       return parse5(versionStringToParse, options);
     };
     var doTruncation = (version, truncation) => {
-      if (isPrerelease(truncation)) {
+      if (isPrerelease2(truncation)) {
         return version.version;
       }
       version.prerelease = [];
@@ -20822,7 +20822,7 @@ var require_truncate = __commonJS({
       }
       return version.format();
     };
-    var isPrerelease = (type) => {
+    var isPrerelease2 = (type) => {
       return type.startsWith("pre");
     };
     module2.exports = truncate;
@@ -22867,7 +22867,7 @@ function Collection() {
 }
 var before_after_hook_default = { Singular, Collection };
 
-// node_modules/.pnpm/@octokit+endpoint@11.0.5/node_modules/@octokit/endpoint/dist-bundle/index.js
+// node_modules/.pnpm/@octokit+endpoint@11.0.6/node_modules/@octokit/endpoint/dist-bundle/index.js
 var VERSION = "0.0.0-development";
 var userAgent = `octokit-endpoint.js/${VERSION} ${getUserAgent()}`;
 var DEFAULTS = {
@@ -23078,7 +23078,9 @@ function expand(template, context3) {
         }
         expression.split(/,/g).forEach(function(variable) {
           var tmp = /([^:\*]*)(?::(\d+)|(\*))?/.exec(variable);
-          values.push(getValues(context3, operator, tmp[1], tmp[2] || tmp[3]));
+          values.push(
+            ...getValues(context3, operator, tmp[1], tmp[2] || tmp[3])
+          );
         });
         if (operator && operator !== "+") {
           var separator = ",";
@@ -23364,7 +23366,7 @@ function unescapeQuotedPairs(str, start, end) {
   return result + str.slice(start, end);
 }
 
-// node_modules/.pnpm/json-with-bigint@3.5.12/node_modules/json-with-bigint/json-with-bigint.js
+// node_modules/.pnpm/json-with-bigint@3.5.13/node_modules/json-with-bigint/json-with-bigint.js
 var intRegex = /^-?\d+$/;
 var noiseValue = /^-?\d+n+$/;
 var originalStringify = JSON.stringify;
@@ -23373,7 +23375,17 @@ var customFormat = /^-?\d+n$/;
 var bigIntsStringify = /([\[:])?"(-?\d+)n"($|\s*[,\}\]])/g;
 var noiseStringify = /([\[:])?("-?\d+n+)n("$|"\s*[,\}\]])/g;
 var isUnstringifiable = (val) => val === void 0 || typeof val === "function" || typeof val === "symbol";
-var isRawJSON = (val) => val !== null && typeof val === "object" && val.constructor && val.constructor.name === "RawJSON";
+var isRawJSON = (val) => typeof JSON.isRawJSON === "function" && JSON.isRawJSON(val);
+var decodeMarkedString = (value) => {
+  if (typeof value !== "string") return value;
+  if (customFormat.test(value)) return BigInt(value.slice(0, -1));
+  if (noiseValue.test(value)) return value.slice(0, -1);
+  return value;
+};
+var applyUserReviver = (reviver, thisArg, key, value, context3) => {
+  if (typeof reviver !== "function") return value;
+  return reviver.call(thisArg, key, value, context3);
+};
 var stringifyIteratively = (rootValue, replacer, spaceParam) => {
   let space = "";
   if (typeof spaceParam === "number") {
@@ -23383,19 +23395,12 @@ var stringifyIteratively = (rootValue, replacer, spaceParam) => {
   }
   const isFunctionReplacer = typeof replacer === "function";
   const propertyList = Array.isArray(replacer) ? new Set(replacer.map(String)) : null;
+  const supportsRawJSON = "rawJSON" in JSON;
   const prepareVal = (parent, key, val) => {
     const isObject = val !== null && typeof val === "object";
     const hasToJSON = isObject && typeof val.toJSON === "function";
     if (hasToJSON) {
       val = val.toJSON(key);
-    }
-    const isNoise = typeof val === "string" && noiseValue.test(val);
-    if (isNoise) return val + "n";
-    const isBigInt = typeof val === "bigint";
-    if (isBigInt) {
-      const supportsRawJSON = "rawJSON" in JSON;
-      if (supportsRawJSON) return JSON.rawJSON(val.toString());
-      return val.toString() + "n";
     }
     if (isFunctionReplacer) {
       val = replacer.call(parent, key, val);
@@ -23406,6 +23411,13 @@ var stringifyIteratively = (rootValue, replacer, spaceParam) => {
       if (isPrimitiveWrapper) {
         val = val.valueOf();
       }
+    }
+    if (!supportsRawJSON && typeof val === "string" && noiseValue.test(val)) {
+      return val + "n";
+    }
+    if (typeof val === "bigint") {
+      if (supportsRawJSON) return JSON.rawJSON(val.toString());
+      return val.toString() + "n";
     }
     return val;
   };
@@ -23529,44 +23541,53 @@ var stringifyIteratively = (rootValue, replacer, spaceParam) => {
   }
   return chunks.join("");
 };
+var createStringifyReplacer = (replacer, mapBigInt, markNoise) => {
+  const isFunctionReplacer = typeof replacer === "function";
+  const propertyList = Array.isArray(replacer) ? new Set(replacer.map(String)) : null;
+  return function(key, val) {
+    const isTopLevel = key === "";
+    const isPlainHolderObject = typeof this === "object" && this !== null && !Array.isArray(this);
+    const isFilteredKey = !isTopLevel && propertyList !== null && isPlainHolderObject && !propertyList.has(String(key));
+    if (isFilteredKey) return void 0;
+    if (isFunctionReplacer) {
+      val = replacer.call(this, key, val);
+    }
+    if (markNoise && typeof val === "string" && noiseValue.test(val)) {
+      return val + "n";
+    }
+    if (typeof val === "bigint") {
+      return mapBigInt(val);
+    }
+    return val;
+  };
+};
 var JSONStringify = (value, replacer, space) => {
   try {
     const supportsRawJSON = "rawJSON" in JSON;
     if (supportsRawJSON) {
       return originalStringify(
         value,
-        (key, val) => {
-          if (typeof val === "bigint") return JSON.rawJSON(val.toString());
-          const hasFunctionReplacer = typeof replacer === "function";
-          if (hasFunctionReplacer) return replacer(key, val);
-          const isKeyInArrayReplacer = Array.isArray(replacer) && replacer.includes(key);
-          if (isKeyInArrayReplacer) return val;
-          return val;
-        },
+        createStringifyReplacer(
+          replacer,
+          (val) => JSON.rawJSON(val.toString()),
+          false
+        ),
         space
       );
     }
-    if (!value) return originalStringify(value, replacer, space);
+    if (!value && typeof value !== "bigint") {
+      return originalStringify(value, replacer, space);
+    }
     const convertedToCustomJSON = originalStringify(
       value,
-      (key, val) => {
-        const isNoise = typeof val === "string" && noiseValue.test(val);
-        if (isNoise) return val.toString() + "n";
-        if (typeof val === "bigint") return val.toString() + "n";
-        const hasFunctionReplacer = typeof replacer === "function";
-        if (hasFunctionReplacer) return replacer(key, val);
-        const isKeyInArrayReplacer = Array.isArray(replacer) && replacer.includes(key);
-        if (isKeyInArrayReplacer) return val;
-        return val;
-      },
+      createStringifyReplacer(replacer, (val) => val.toString() + "n", true),
       space
     );
     const processedJSON = convertedToCustomJSON.replace(
       bigIntsStringify,
       "$1$2$3"
     );
-    const denoisedJSON = processedJSON.replace(noiseStringify, "$1$2$3");
-    return denoisedJSON;
+    return processedJSON.replace(noiseStringify, "$1$2$3");
   } catch (error2) {
     if (error2 instanceof RangeError) {
       const convertedJSON = stringifyIteratively(value, replacer, space);
@@ -23597,26 +23618,19 @@ var isContextSourceSupported = () => {
     return false;
   }
 };
-var convertMarkedBigIntsReviver = (key, value, context3, userReviver) => {
-  const isCustomFormatBigInt = typeof value === "string" && customFormat.test(value);
-  if (isCustomFormatBigInt) return BigInt(value.slice(0, -1));
-  const isNoiseValue = typeof value === "string" && noiseValue.test(value);
-  if (isNoiseValue) return value.slice(0, -1);
-  const hasUserReviver = typeof userReviver === "function";
-  if (!hasUserReviver) return value;
-  return userReviver(key, value, context3);
+var convertMarkedBigIntsReviver = function(key, value, context3, userReviver) {
+  value = decodeMarkedString(value);
+  return applyUserReviver(userReviver, this, key, value, context3);
 };
 var JSONParseV2 = (text, reviver) => {
-  return JSON.parse(text, (key, value, context3) => {
+  return JSON.parse(text, function(key, value, context3) {
     const isNumber = typeof value === "number";
-    const isOutOfBounds = value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER;
-    const isBigNumber = isNumber && isOutOfBounds;
-    const isInt = context3 && intRegex.test(context3.source);
-    const isBigInt = isBigNumber && isInt;
-    if (isBigInt) return BigInt(context3.source);
-    const hasCustomReviver = typeof reviver === "function";
-    if (!hasCustomReviver) return value;
-    return reviver(key, value, context3);
+    const isBigNumber = isNumber && (value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER);
+    const hasSource = context3 !== void 0 && typeof context3.source === "string";
+    const isIntSource = hasSource && intRegex.test(context3.source);
+    const isBigInt = isBigNumber && isIntSource;
+    if (isBigInt) value = BigInt(context3.source);
+    return applyUserReviver(reviver, this, key, value, context3);
   });
 };
 var MAX_INT = Number.MAX_SAFE_INTEGER.toString();
@@ -23640,20 +23654,8 @@ var applyReviverIteratively = (parsed, userReviver) => {
       }
     } else {
       const { parent, key } = node;
-      let value = parent[key];
-      if (typeof value === "string") {
-        const isCustomFormatBigInt = customFormat.test(value);
-        if (isCustomFormatBigInt) {
-          value = BigInt(value.slice(0, -1));
-        } else {
-          const isNoise = noiseValue.test(value);
-          if (isNoise) value = value.slice(0, -1);
-        }
-      }
-      const hasUserReviver = typeof userReviver === "function";
-      if (hasUserReviver) {
-        value = userReviver.call(parent, key, value);
-      }
+      let value = decodeMarkedString(parent[key]);
+      value = applyUserReviver(userReviver, parent, key, value);
       const isDeleted = value === void 0;
       if (isDeleted) {
         delete parent[key];
@@ -23681,14 +23683,19 @@ var serializeBigInts = (text) => {
   );
 };
 var JSONParse = (text, reviver) => {
-  if (!text) return originalParse(text, reviver);
+  if (typeof text !== "string" || !text) return originalParse(text, reviver);
   try {
     if (isContextSourceSupported()) return JSONParseV2(text, reviver);
     const serializedData = serializeBigInts(text);
-    return originalParse(
-      serializedData,
-      (key, value, context3) => convertMarkedBigIntsReviver(key, value, context3, reviver)
-    );
+    return originalParse(serializedData, function(key, value, context3) {
+      return convertMarkedBigIntsReviver.call(
+        this,
+        key,
+        value,
+        context3,
+        reviver
+      );
+    });
   } catch (error2) {
     if (error2 instanceof RangeError) {
       const serializedData = serializeBigInts(text);
@@ -23738,8 +23745,8 @@ var RequestError = class extends Error {
   }
 };
 
-// node_modules/.pnpm/@octokit+request@10.0.16/node_modules/@octokit/request/dist-bundle/index.js
-var VERSION2 = "10.0.16";
+// node_modules/.pnpm/@octokit+request@10.0.19/node_modules/@octokit/request/dist-bundle/index.js
+var VERSION2 = "10.0.19";
 var defaults_default = {
   headers: {
     "user-agent": `octokit-request.js/${VERSION2} ${getUserAgent()}`
@@ -23806,10 +23813,7 @@ async function fetchWrapper(requestOptions) {
   }
   const status = fetchResponse.status;
   const url = fetchResponse.url;
-  const responseHeaders = {};
-  for (const [key, value] of fetchResponse.headers) {
-    responseHeaders[key] = value;
-  }
+  const responseHeaders = Object.fromEntries(fetchResponse.headers);
   const octokitResponse = {
     url,
     status,
@@ -23879,7 +23883,7 @@ async function getResponseData(response) {
   }
 }
 function isJSONResponse(mimetype) {
-  return mimetype.type === "application/json" || mimetype.type === "application/scim+json";
+  return mimetype.type === "application/json" || mimetype.type === "application/graphql-response+json" || mimetype.type === "application/scim+json";
 }
 function toErrorMessage(data) {
   if (typeof data === "string") {
@@ -23891,9 +23895,9 @@ function toErrorMessage(data) {
   if (typeof data === "object" && data !== null && "message" in data) {
     const objectData = data;
     const suffix = "documentation_url" in objectData ? ` - ${objectData.documentation_url}` : "";
-    return Array.isArray(objectData.errors) ? `${objectData.message}: ${objectData.errors.map((v) => JSON.stringify(v)).join(", ")}${suffix}` : `${objectData.message}${suffix}`;
+    return Array.isArray(objectData.errors) ? `${objectData.message}: ${objectData.errors.map((v) => JSONStringify(v)).join(", ")}${suffix}` : `${objectData.message}${suffix}`;
   }
-  return `Unknown error: ${JSON.stringify(data)}`;
+  return `Unknown error: ${JSONStringify(data)}`;
 }
 function withDefaults2(oldEndpoint, newDefaults) {
   const endpoint2 = oldEndpoint.defaults(newDefaults);
@@ -23920,7 +23924,7 @@ function withDefaults2(oldEndpoint, newDefaults) {
 }
 var request = withDefaults2(endpoint, defaults_default);
 
-// node_modules/.pnpm/@octokit+graphql@9.0.5/node_modules/@octokit/graphql/dist-bundle/index.js
+// node_modules/.pnpm/@octokit+graphql@9.0.6/node_modules/@octokit/graphql/dist-bundle/index.js
 var VERSION3 = "0.0.0-development";
 function _buildMessageForResponseErrors(data) {
   return `Request failed due to following response errors:
@@ -26794,7 +26798,7 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
-// src/index.ts
+// src/run.ts
 var semver = __toESM(require_semver2());
 
 // node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/version.js
@@ -26878,6 +26882,30 @@ function parse3(version, regex) {
   };
   return parsed;
 }
+function stringify(parsed) {
+  if (!parsed) {
+    return null;
+  }
+  const { epoch, release, pre, post, dev, local } = parsed;
+  const parts = [];
+  if (epoch !== 0) {
+    parts.push(`${epoch}!`);
+  }
+  parts.push(release.join("."));
+  if (pre) {
+    parts.push(pre.join(""));
+  }
+  if (post) {
+    parts.push("." + post.join(""));
+  }
+  if (dev) {
+    parts.push("." + dev.join(""));
+  }
+  if (local) {
+    parts.push(`+${local}`);
+  }
+  return parts.join("");
+}
 function normalize_letter_version(letterIn, numberIn) {
   let letter = letterIn;
   let number = numberIn;
@@ -26908,6 +26936,34 @@ function parse_local_version(local) {
     return local.split(/[._-]/).map((part) => Number.isNaN(Number(part)) ? part.toLowerCase() : Number(part));
   }
   return null;
+}
+function explain(version) {
+  const parsed = parse3(version);
+  if (!parsed) {
+    return parsed;
+  }
+  const { epoch, release, pre, post, dev, local } = parsed;
+  let base_version = "";
+  if (epoch !== 0) {
+    base_version += epoch + "!";
+  }
+  base_version += release.join(".");
+  const is_prerelease = Boolean(dev || pre);
+  const is_devrelease = Boolean(dev);
+  const is_postrelease = Boolean(post);
+  return {
+    epoch,
+    release,
+    pre,
+    post: post ? post[1] : post,
+    dev: dev ? dev[1] : dev,
+    local: local ? local.join(".") : local,
+    public: stringify(parsed).split("+", 1)[0],
+    base_version,
+    is_prerelease,
+    is_devrelease,
+    is_postrelease
+  };
 }
 
 // node_modules/.pnpm/@renovatebot+pep440@6.0.1/node_modules/@renovatebot/pep440/lib/operator.js
@@ -26994,75 +27050,85 @@ var RANGE_PATTERN = [
 ].join("");
 var rangeRegex = new RegExp("^" + RANGE_PATTERN + "$", "i");
 
+// src/run.ts
+function isPrerelease(tag, versionSpec) {
+  if (versionSpec === "pep440") {
+    return explain(tag)?.is_prerelease ?? false;
+  }
+  return (semver.parse(tag.replace(/^v/, ""))?.prerelease.length ?? 0) > 0;
+}
+function isValidTag(tag, versionSpec) {
+  if (versionSpec === "pep440") {
+    return valid(tag) !== null;
+  }
+  return semver.parse(tag.replace(/^v/, "")) !== null;
+}
+async function run({ versionSpec, currentTag, tags }) {
+  if (!isValidTag(currentTag, versionSpec)) {
+    throw new Error(
+      versionSpec === "pep440" ? `Invalid pep440 version: ${currentTag}` : `Invalid semver tag: ${currentTag}`
+    );
+  }
+  const preRelease = isPrerelease(currentTag, versionSpec);
+  const currentSemver = versionSpec === "pep440" ? null : semver.parse(currentTag.replace(/^v/, ""));
+  for await (const name of tags) {
+    if (versionSpec === "pep440") {
+      if (!valid(name)) continue;
+      if (ge(name, currentTag)) continue;
+      if (!preRelease && (explain(name)?.is_prerelease ?? false)) continue;
+    } else {
+      const tagVersion = semver.parse(name.replace(/^v/, ""));
+      if (!tagVersion) continue;
+      if (semver.gte(tagVersion, currentSemver)) continue;
+      if (!preRelease && tagVersion.prerelease.length > 0) continue;
+    }
+    return { previousTag: name, preRelease };
+  }
+  throw new Error("No previous tag found");
+}
+
 // src/index.ts
 function removePrefix(str, prefix) {
   return str.startsWith(prefix) ? str.slice(prefix.length) : str;
 }
 async function main() {
-  const versionSpec = getInput("version-spec") || "semver";
+  const versionSpecInput = getInput("version-spec") || "semver";
   const token = getInput("token") || process.env.GITHUB_TOKEN || "";
   if (!token) {
     setFailed("token input or GITHUB_TOKEN is required");
     return;
   }
-  if (versionSpec !== "pep440" && versionSpec !== "semver") {
+  if (versionSpecInput !== "pep440" && versionSpecInput !== "semver") {
     setFailed("invalid version-spec, must be 'pep440' or 'semver'");
     return;
   }
-  const usePep440 = versionSpec === "pep440";
+  const versionSpec = versionSpecInput;
   const currentTag = removePrefix(context2.ref, "refs/tags/");
   if (!currentTag) {
     setFailed("Could not determine current tag from GITHUB_REF");
     return;
   }
-  let isPre;
-  if (usePep440) {
-    if (!valid(currentTag)) {
-      setFailed(`Invalid pep440 version: ${currentTag}`);
-      return;
+  const octokit = getOctokit(token);
+  const { owner, repo } = context2.repo;
+  async function* listTagNames() {
+    for await (const { data: tags } of octokit.paginate.iterator(octokit.rest.repos.listTags, {
+      owner,
+      repo,
+      per_page: 100
+    })) {
+      for (const tag of tags) {
+        yield tag.name;
+      }
     }
-    isPre = parse3(currentTag)?.is_prerelease ?? false;
-  } else {
-    const parsed = semver.parse(currentTag.replace(/^v/, ""));
-    if (!parsed) {
-      setFailed(`Invalid semver tag: ${currentTag}`);
-      return;
-    }
-    isPre = parsed.prerelease.length > 0;
   }
-  if (isPre) {
+  const { previousTag, preRelease } = await run({ versionSpec, currentTag, tags: listTagNames() });
+  info(`previousTag=${previousTag}`);
+  setOutput("previousTag", previousTag);
+  exportVariable("previousTag", previousTag);
+  if (preRelease) {
     exportVariable("preRelease", "true");
     setOutput("preRelease", "true");
   }
-  const octokit = getOctokit(token);
-  const { owner, repo } = context2.repo;
-  let currentSemver = null;
-  if (!usePep440) {
-    currentSemver = semver.parse(currentTag.replace(/^v/, ""));
-  }
-  for await (const { data: tags } of octokit.paginate.iterator(octokit.rest.repos.listTags, {
-    owner,
-    repo,
-    per_page: 100
-  })) {
-    for (const tag of tags) {
-      if (usePep440) {
-        if (!valid(tag.name)) continue;
-        if (ge(tag.name, currentTag)) continue;
-        if (!isPre && (parse3(tag.name)?.is_prerelease ?? false)) continue;
-      } else {
-        const tagVersion = semver.parse(tag.name.replace(/^v/, ""));
-        if (!tagVersion) continue;
-        if (semver.gte(tagVersion, currentSemver)) continue;
-        if (!isPre && tagVersion.prerelease.length > 0) continue;
-      }
-      info(`previousTag=${tag.name}`);
-      setOutput("previousTag", tag.name);
-      exportVariable("previousTag", tag.name);
-      return;
-    }
-  }
-  setFailed("No previous tag found");
 }
 main().catch((err) => {
   setFailed(err.message || String(err));

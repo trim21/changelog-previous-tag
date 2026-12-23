@@ -5,6 +5,7 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --outfile=dist/index.js",
     "format": "prettier -w .",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "prepare": "simple-git-hooks"
   },
@@ -21,14 +22,14 @@
     "lint-staged": "17.6.3",
     "prettier": "3.10.1",
     "simple-git-hooks": "2.14.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm lint-staged && pnpm run build"
+    "pre-commit": "pnpm lint-staged && pnpm typecheck && pnpm run build"
   },
   "lint-staged": {
-    "*.{ts,js,json,yaml,yml,md}": "prettier --write",
-    "*.ts": "tsc --noEmit --skipLibCheck"
+    "*.{ts,js,json,yaml,yml,md}": "prettier --write"
   },
   "packageManager": "pnpm@12.25.1"
 }
